@@ -1,0 +1,1221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="An interactive map of Microsoft Entra ID. Start at User, then click to grow the map rightward and see how identity, authentication, and governance concepts actually connect.">
+<meta name="author" content="IAMJaySantiago">
+
+<meta property="og:type" content="website">
+<meta property="og:title" content="Entra Constellation">
+<meta property="og:description" content="Microsoft Entra ID is usually taught as a list of portal blades. It makes far more sense as a web of relationships. Click through it.">
+<meta property="og:image" content="https://iamjaysantiago.github.io/entra-constellation/docs/screenshots/preview.png">
+<meta property="og:url" content="https://iamjaysantiago.github.io/entra-constellation/">
+<meta name="twitter:image" content="https://iamjaysantiago.github.io/entra-constellation/docs/screenshots/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Entra Constellation">
+<meta name="twitter:description" content="Microsoft Entra ID is usually taught as a list of portal blades. It makes far more sense as a web of relationships. Click through it.">
+
+<title>Entra Constellation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+
+<style>
+  /* Committed dark: a mission-control console, not a themeable document.
+     Every colour is painted explicitly so the page holds on any host ground. */
+  :root {
+    --void: #000000;
+    --panel: #05070A;
+    --ink: #F5F5F5;
+    --muted: rgba(245, 245, 245, 0.62);
+    --faint: rgba(245, 245, 245, 0.34);
+    --hair: rgba(255, 255, 255, 0.10);
+    --hair-lit: rgba(255, 255, 255, 0.22);
+
+    --who: #3DADFF;
+    --trust: #F5A623;
+    --gov: #B98CFF;
+
+    --who-dim: rgba(61, 173, 255, 0.13);
+    --trust-dim: rgba(245, 166, 35, 0.13);
+    --gov-dim: rgba(185, 140, 255, 0.13);
+
+    --flow: rgba(255, 255, 255, 0.17);
+    --cross: rgba(255, 255, 255, 0.07);
+    --link-lit: rgba(245, 245, 245, 0.85);
+
+    --display: "Oxanium", ui-sans-serif, system-ui, sans-serif;
+    --body: "Rajdhani", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--void);
+    color: var(--ink);
+    font-family: var(--body);
+    -webkit-font-smoothing: antialiased;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ---------- Masthead ---------- */
+
+  header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    padding: 0 clamp(14px, 2vw, 22px);
+    height: 52px;
+    border-bottom: 1px solid var(--hair);
+    background: var(--void);
+    position: relative;
+    z-index: 2;
+  }
+
+  .brand { display: flex; align-items: baseline; gap: 12px; flex: none; }
+
+  .brand h1 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: 0.19em;
+    text-transform: uppercase;
+    margin: 0;
+    white-space: nowrap;
+    color: #FFFFFF;
+  }
+
+  .brand .kicker {
+    font-family: var(--body);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--faint);
+    white-space: nowrap;
+  }
+
+  .legend { display: flex; gap: 18px; align-items: center; overflow: hidden; }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .swatch {
+    width: 7px; height: 7px; flex: none;
+    border-radius: 50%;
+  }
+  .swatch.who { background: var(--who); box-shadow: 0 0 7px var(--who); }
+  .swatch.trust { background: var(--trust); box-shadow: 0 0 7px var(--trust); }
+  .swatch.gov { background: var(--gov); box-shadow: 0 0 7px var(--gov); }
+
+  .controls { display: flex; gap: 8px; margin-left: auto; flex: none; }
+
+  .ctl-btn {
+    font-family: var(--body);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--hair);
+    border-radius: 2px;
+    padding: 7px 14px 5px;
+    cursor: pointer;
+    transition: border-color 0.18s ease, color 0.18s ease;
+  }
+  .ctl-btn:hover { border-color: var(--hair-lit); color: var(--ink); }
+  .ctl-btn:focus-visible { outline: 1px solid var(--who); outline-offset: 2px; }
+
+  /* ---------- Stage ---------- */
+
+  main { flex: 1; display: flex; min-height: 0; }
+
+  #graph-wrap {
+    flex: 1; position: relative; min-width: 0; min-height: 0;
+    background: var(--void);
+  }
+
+  /* Nebula plus a faint survey grid, the ground the constellation sits on. */
+  #graph-wrap::before {
+    content: "";
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(58% 68% at 42% 46%, rgba(61, 133, 255, 0.11), transparent 70%),
+      radial-gradient(42% 52% at 78% 66%, rgba(120, 90, 255, 0.07), transparent 72%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  #graph-wrap::after {
+    content: "";
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+    background-size: 46px 46px;
+    mask-image: radial-gradient(78% 78% at 50% 50%, #000 35%, transparent 100%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Ambient star mesh: decorative depth, drawn well below the real graph. */
+  #ambient {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  #graph-wrap svg {
+    position: relative;
+    z-index: 2;
+    width: 100%; height: 100%; display: block;
+    cursor: grab; touch-action: none;
+  }
+  #graph-wrap svg:active { cursor: grabbing; }
+
+  /* Two kinds of line. The spine is the path you opened, always faintly there.
+     Everything else is summoned by selecting a node, then released. */
+  .link { fill: none; stroke: var(--flow); stroke-width: 1px; }
+  .link.spine { stroke: rgba(255, 255, 255, 0.13); }
+  .link.cross { stroke-dasharray: 2 5; }
+  .link.dim { opacity: 0.35; }
+  .link.active { stroke-width: 1.3px; opacity: 1; stroke-dasharray: none; }
+
+  .node { cursor: pointer; }
+
+  /* A node is a small marker, not a bubble. Weight lives in the type and the
+     card, so 77 of these can sit on one canvas without shouting. */
+  .node circle.hit { fill: transparent; }
+  .node circle.body { stroke: none; }
+  .node.who circle.body { fill: var(--who); filter: drop-shadow(0 0 5px rgba(61,173,255,0.55)); }
+  .node.trust circle.body { fill: var(--trust); filter: drop-shadow(0 0 5px rgba(245,166,35,0.5)); }
+  .node.gov circle.body { fill: var(--gov); filter: drop-shadow(0 0 5px rgba(185,140,255,0.5)); }
+
+  /* Halo is the void itself, so labels stay legible across links. */
+  .node text.lbl,
+  .node text.cnt {
+    paint-order: stroke;
+    stroke: var(--void);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+    dominant-baseline: middle;
+    pointer-events: none;
+  }
+
+  .node text.lbl {
+    font-family: var(--body);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    fill: rgba(245, 245, 245, 0.68);
+    transition: fill 0.2s ease;
+  }
+  .node.lit text.lbl { fill: #FFFFFF; font-weight: 600; }
+
+  .node text.cnt {
+    font-family: var(--body);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    fill: var(--faint);
+  }
+
+  .node.dim { opacity: 0.3; }
+  .node.dim text.lbl { fill: rgba(245, 245, 245, 0.45); }
+  .node.active.who circle.body { filter: drop-shadow(0 0 10px var(--who)); }
+  .node.active.trust circle.body { filter: drop-shadow(0 0 10px var(--trust)); }
+  .node.active.gov circle.body { filter: drop-shadow(0 0 10px var(--gov)); }
+  .node.carded text.lbl { opacity: 0; }
+
+  /* One expanding ring on selection, then it stops. Not a heartbeat. */
+  .ping { fill: none; stroke-width: 1.4px; pointer-events: none; }
+  @keyframes ping-out {
+    from { r: 0; opacity: 0.75; stroke-width: 2px; }
+    to   { r: 62px; opacity: 0; stroke-width: 0.4px; }
+  }
+
+  .tracer { pointer-events: none; }
+
+  /* ---------- HUD readout card, anchored to the selected node ---------- */
+
+  .card-box { fill: rgba(5, 7, 10, 0.94); stroke-width: 1px; }
+  .card-title { font-family: var(--display); font-size: 12.5px; font-weight: 600; letter-spacing: 0.04em; }
+  .card-key {
+    font-family: var(--body); font-size: 10px; font-weight: 600;
+    letter-spacing: 0.17em; fill: var(--faint); text-transform: uppercase;
+  }
+  .card-val { font-family: var(--body); font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; }
+  .card-val.plain { fill: rgba(245, 245, 245, 0.9); }
+  .card-val.flag { fill: var(--trust); }
+  .card-stem { stroke-width: 1px; opacity: 0.5; }
+
+  @keyframes card-in {
+    from { opacity: 0; transform: translateY(5px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .card-group { animation: card-in 0.34s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+
+  /* ---------- Readout panel ---------- */
+
+  #panel {
+    flex: none;
+    width: 280px;
+    border-left: 1px solid var(--hair);
+    background: var(--panel);
+    padding: 18px 18px 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #panel-content { flex: 1; }
+
+  .panel-empty { color: var(--muted); font-size: 15px; line-height: 1.55; }
+  .panel-empty strong { color: var(--ink); font-weight: 600; }
+  .panel-empty p { margin: 0 0 12px; }
+
+  /* HUD annotation tag, echoing the console callouts. */
+  .panel-tag {
+    display: inline-block;
+    font-family: var(--body);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 4px 9px 2px;
+    border-radius: 0;
+    margin-bottom: 12px;
+    border: 1px solid currentColor;
+  }
+  .panel-tag.who { color: var(--who); background: var(--who-dim); }
+  .panel-tag.trust { color: var(--trust); background: var(--trust-dim); }
+  .panel-tag.gov { color: var(--gov); background: var(--gov-dim); }
+
+  .panel-title {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 19px;
+    line-height: 1.15;
+    letter-spacing: 0.02em;
+    margin: 0 0 10px;
+    color: #FFFFFF;
+  }
+
+  .panel-desc {
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--muted);
+    margin: 0 0 18px;
+  }
+
+  .panel-related-label {
+    font-family: var(--body);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--faint);
+    margin-bottom: 9px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--hair);
+  }
+
+  .related-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--ink);
+    background: transparent;
+    border: 1px solid var(--hair);
+    border-radius: 2px;
+    padding: 4px 9px 2px;
+    margin: 0 5px 5px 0;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+  .related-chip:hover { border-color: var(--hair-lit); }
+  .related-chip .dot { width: 5px; height: 5px; border-radius: 50%; flex: none; }
+  .related-chip.hidden-chip { border-style: dashed; color: var(--muted); }
+
+  .credit {
+    flex: none;
+    margin-top: 18px;
+    padding-top: 13px;
+    border-top: 1px solid var(--hair);
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--faint);
+    letter-spacing: 0.02em;
+  }
+  .credit a { color: var(--muted); text-decoration: none; border-bottom: 1px solid var(--hair); }
+  .credit a:hover { color: var(--who); border-color: var(--who); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    .ping, .tracer { display: none; }
+  }
+
+  @media (max-width: 900px) { .legend { display: none; } }
+
+  @media (max-width: 720px) {
+    main { flex-direction: column; }
+    #graph-wrap { flex: 1 1 auto; min-height: 48dvh; }
+    #panel {
+      width: auto; flex: 0 0 auto; max-height: 40dvh;
+      border-left: none; border-top: 1px solid var(--hair);
+    }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>Entra Constellation</h1>
+    <span class="kicker">Microsoft Entra ID</span>
+  </div>
+  <div class="legend">
+    <span class="legend-item"><span class="swatch who"></span>Who is this?</span>
+    <span class="legend-item"><span class="swatch trust"></span>Trust it now?</span>
+    <span class="legend-item"><span class="swatch gov"></span>Still deserved?</span>
+  </div>
+  <div class="controls">
+    <button class="ctl-btn" id="btn-all">Reveal all</button>
+    <button class="ctl-btn" id="btn-reset">Start over</button>
+  </div>
+</header>
+
+<main>
+  <div id="graph-wrap"><canvas id="ambient" aria-hidden="true"></canvas></div>
+  <aside id="panel">
+    <div id="panel-content"></div>
+    <div class="credit">
+      Built while studying for SC-300. Concepts verified against Microsoft Learn.<br>
+      <a href="https://github.com/IAMJaySantiago/entra-constellation" target="_blank" rel="noopener">github.com/IAMJaySantiago</a>
+    </div>
+  </aside>
+</main>
+
+<script>
+(function () {
+  const ROOT = 'user';
+  const ACCENT = { who: '#3DADFF', trust: '#F5A623', gov: '#B98CFF' };
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- Ambient star mesh ----------
+     Purely decorative depth behind the graph: slow-drifting points that draw a
+     line to any neighbour they are close to. Nothing here carries meaning, so
+     it stays dim enough to never compete with the real edges. */
+  (function ambient() {
+    const cv = document.getElementById('ambient');
+    const ctx = cv.getContext('2d');
+    const host = document.getElementById('graph-wrap');
+    let pts = [], w = 0, h = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    function seed() {
+      const rect = host.getBoundingClientRect();
+      w = Math.max(1, rect.width); h = Math.max(1, rect.height);
+      cv.width = w * dpr; cv.height = h * dpr;
+      cv.style.width = w + 'px'; cv.style.height = h + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const target = Math.round(Math.min(120, (w * h) / 13000));
+      pts = Array.from({ length: target }, () => ({
+        x: Math.random() * w, y: Math.random() * h,
+        vx: (Math.random() - 0.5) * 0.08, vy: (Math.random() - 0.5) * 0.08,
+        r: Math.random() * 1.5 + 0.5,
+      }));
+    }
+
+    function frame() {
+      ctx.clearRect(0, 0, w, h);
+      for (const p of pts) {
+        p.x += p.vx; p.y += p.vy;
+        if (p.x < -20) p.x = w + 20; if (p.x > w + 20) p.x = -20;
+        if (p.y < -20) p.y = h + 20; if (p.y > h + 20) p.y = -20;
+      }
+      ctx.lineWidth = 0.6;
+      for (let i = 0; i < pts.length; i++) {
+        for (let j = i + 1; j < pts.length; j++) {
+          const dx = pts[i].x - pts[j].x, dy = pts[i].y - pts[j].y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > 26000) continue;
+          ctx.strokeStyle = `rgba(150,180,225,${0.10 * (1 - d2 / 26000)})`;
+          ctx.beginPath();
+          ctx.moveTo(pts[i].x, pts[i].y);
+          ctx.lineTo(pts[j].x, pts[j].y);
+          ctx.stroke();
+        }
+      }
+      for (const p of pts) {
+        ctx.fillStyle = `rgba(190,210,240,${0.10 + p.r * 0.10})`;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.284); ctx.fill();
+      }
+      if (!calm) requestAnimationFrame(frame);
+    }
+
+    seed(); frame();
+    new ResizeObserver(() => { seed(); if (calm) frame(); }).observe(host);
+  })();
+
+  const nodes = [
+    { id: 'user', label: 'User', bucket: 'who', domain: 'Identity',
+      desc: `The core human identity object, created in the cloud, synced from on-prem AD, or invited as a guest. Nearly everything else in Entra ID exists to authenticate a user, decide what they can reach, or check on that access later.` },
+    { id: 'group', label: 'Group', bucket: 'who', domain: 'Identity',
+      desc: `A container of users, devices, or other groups used to assign access, licenses, apps, and Conditional Access in bulk. Membership is either assigned (manual) or dynamic (rule-based on attributes like department).` },
+    { id: 'au', label: 'Administrative Unit', bucket: 'who', domain: 'Identity',
+      desc: `Scopes a delegated admin's reach to a subset of users, groups, or devices. This is the least-privilege way to give a division helpdesk the Helpdesk Administrator role without going tenant-wide. Members must be added to the AU directly; adding a group only lets the admin manage the group object itself.` },
+    { id: 'roles', label: 'Entra Roles', bucket: 'who', domain: 'Identity',
+      desc: `Built-in and custom directory roles, from Global Administrator down to narrowly scoped ones like Application Developer or Report Reader. The right answer is almost always the least-privileged role that can still do the job.` },
+    { id: 'guest', label: 'Guest / External User', bucket: 'who', domain: 'Identity',
+      desc: `A B2B identity invited from another organization. It carries different default permissions, its own collaboration settings governing who may invite, and a lifecycle that should end on schedule rather than linger forever.` },
+    { id: 'xtas', label: 'Cross-tenant Access', bucket: 'who', domain: 'Identity',
+      desc: `Per-partner inbound and outbound trust settings between Entra tenants, including whether you trust the partner's MFA and device claims, B2B direct connect, and cross-tenant synchronization of users.` },
+    { id: 'device', label: 'Device', bucket: 'who', domain: 'Identity',
+      desc: `A machine's own identity: Entra registered (personal or BYOD), Entra joined (cloud-owned), or hybrid joined (on-prem AD plus Entra). Conditional Access device filters and Intune compliance both key off this object.` },
+    { id: 'hybrid', label: 'Hybrid Identity', bucket: 'who', domain: 'Identity',
+      desc: `A user or device that lives in on-prem AD DS and is synced into Entra ID. This is the whole reason the PHS, PTA, and federation decision exists, and where most sync troubleshooting starts.` },
+    { id: 'connect', label: 'Entra Connect / Cloud Sync', bucket: 'who', domain: 'Identity',
+      desc: `The sync engines. Connect Sync is the full on-prem application; Cloud Sync is a lightweight agent managed from the cloud. Connect Health monitors both. The sign-in method (PHS, PTA, or federation) gets configured here.` },
+    { id: 'appreg', label: 'App Registration', bucket: 'who', domain: 'Workload identity',
+      desc: `The identity blueprint of an application: the developer-side definition of what it is, what it may ask for, and how it authenticates. Registering one automatically creates its service principal in your tenant.` },
+    { id: 'entapp', label: 'Enterprise App', bucket: 'who', domain: 'Workload identity',
+      desc: `The service principal, meaning the deployed instance of an app inside your tenant. This is where you assign users and groups, configure SSO, set visibility, and apply per-app settings. One registration produces one service principal per tenant that uses it.` },
+    { id: 'mi', label: 'Managed Identity', bucket: 'who', domain: 'Workload identity',
+      desc: `An identity for an Azure resource whose credential Microsoft manages, so there is nothing to leak or rotate. System-assigned is one-to-one with the resource and dies with it. User-assigned is created standalone and can be shared across many resources with a single RBAC assignment.` },
+    { id: 'csa', label: 'Custom Security Attributes', bucket: 'who', domain: 'Identity',
+      desc: `Business-specific key and value attributes you define and stamp onto users, service principals, and managed identities, then filter on in Conditional Access or use in Azure ABAC conditions.` },
+    { id: 'provisioning', label: 'App Provisioning', bucket: 'who', domain: 'Workload identity',
+      desc: `Automatic creation, update, and deactivation of user accounts inside SaaS apps over SCIM, scoped by user and group filters. Also covers HR-driven provisioning, where the HR system becomes the source of truth for identities.` },
+
+    { id: 'authm', label: 'Authentication Methods', bucket: 'trust', domain: 'Authentication',
+      desc: `How a user proves who they are: Microsoft Authenticator, passkeys (FIDO2), certificate-based authentication, OATH tokens, SMS and voice. The Authentication methods policy enables each method and targets it at All users or specific groups, no longer at individual users. Managing methods in the legacy MFA and SSPR policies was retired in September 2025, so this is now the single place they live.` },
+    { id: 'tap', label: 'Temporary Access Pass', bucket: 'trust', domain: 'Authentication',
+      desc: `A time-limited passcode an admin issues so a user can register their first passwordless method or recover from a lost credential. Each user can hold only one, and only internal accounts (not external guests) can be issued one.` },
+    { id: 'sspr', label: 'SSPR', bucket: 'trust', domain: 'Authentication',
+      desc: `Self-service password reset using the user's registered verification methods. Admin accounts are blocked from using security questions. Password writeback pushes the new password down into on-prem AD.` },
+    { id: 'pwdprot', label: 'Password Protection', bucket: 'trust', domain: 'Authentication',
+      desc: `The global banned-password list plus your own custom banned terms, enforced in the cloud and, through agents, against on-prem AD password changes too.` },
+    { id: 'fed', label: 'Federation / PHS / PTA', bucket: 'trust', domain: 'Hybrid authentication',
+      desc: `The three ways a synced identity's sign-in gets validated. Federation hands the entire check to an external identity provider, and is the only option when a third-party MFA provider or existing IdP must stay authoritative. PHS checks a synced hash in the cloud. PTA checks live against on-prem AD every time, and is the only one that enforces account state instantly. Note that PHS-as-backup failover is a manual switch in Entra Connect, never automatic.` },
+    { id: 'ca', label: 'Conditional Access', bucket: 'trust', domain: 'Authentication',
+      desc: `The policy engine deciding, on every sign-in, whether to allow, block, or demand more proof, based on who is asking, from where, on what device, at what risk level, targeting what resource. Grant controls, session controls, and report-only mode for safe rollout. There is a reason it is the most connected node on this board.` },
+    { id: 'authstr', label: 'Authentication Strength', bucket: 'trust', domain: 'Authentication',
+      desc: `A Conditional Access grant control requiring specific method combinations rather than any MFA. Built-in tiers are MFA, Passwordless MFA, and Phishing-resistant MFA (Windows Hello for Business, FIDO2, or certificate-based only). It cannot be combined with the plain Require MFA grant in the same policy.` },
+    { id: 'authctx', label: 'Authentication Context', bucket: 'trust', domain: 'Authentication',
+      desc: `A tag that lets Conditional Access protect a specific action or sensitive resource inside an app, producing step-up authentication at the moment it matters rather than only at the front door.` },
+    { id: 'idprot', label: 'Identity Protection', bucket: 'trust', domain: 'Risk',
+      desc: `Machine-learning risk scoring across sign-in risk (this authentication looks wrong) and user risk (this account looks compromised), fed into risk-based Conditional Access policies. Leaked-credential detection requires password hash sync. It also flags risky workload identities.` },
+    { id: 'gsa', label: 'Global Secure Access', bucket: 'trust', domain: 'Network access',
+      desc: `Microsoft's Security Service Edge, and the umbrella over two products: Private Access, which replaces VPN for internal applications, and Internet Access, which filters outbound web traffic. Underneath sit the routing pieces (client, traffic forwarding profiles, remote networks) and the enforcement pieces (security profiles). Licensed through Microsoft Entra Suite rather than P1 or P2.` },
+    { id: 'appproxy', label: 'Application Proxy', bucket: 'trust', domain: 'Workload identity',
+      desc: `Publishes on-prem web apps for remote access with Entra pre-authentication and SSO, with no VPN and no inbound firewall holes. It uses the same private network connector as Entra Private Access and requires P1.` },
+    { id: 'sso', label: 'SSO Configuration', bucket: 'trust', domain: 'Workload identity',
+      desc: `How an enterprise app trusts Entra sign-in: SAML with its certificate, claims, and attribute mapping; OIDC; or password-based vaulting for apps that support nothing better.` },
+    { id: 'apiperm', label: 'API Permissions', bucket: 'trust', domain: 'Workload identity',
+      desc: `What an app may touch through Microsoft Graph or another API. Delegated permissions act as the signed-in user and request scopes by name. Application permissions act alone through the client credentials flow and are always requested as .default, which can never be mixed with named scopes in one request.` },
+    { id: 'consent', label: 'Consent Settings', bucket: 'trust', domain: 'Workload identity',
+      desc: `Who may grant an app access to organizational data: open user consent, verified-publisher-limited consent, or admin-only with an admin consent request workflow. This is the tenant-level guardrail against consent phishing.` },
+    { id: 'mdca', label: 'Defender for Cloud Apps', bucket: 'trust', domain: 'App monitoring',
+      desc: `Cloud discovery of shadow IT from firewall logs, app connectors, OAuth app policies, and, through Conditional Access App Control, real-time session policies such as blocking downloads on unmanaged devices.` },
+
+    { id: 'pim', label: 'PIM (Roles)', bucket: 'gov', domain: 'Privileged access',
+      desc: `Privileged Identity Management turns standing admin access into time-boxed eligibility you activate when needed, gated by MFA, justification, or approval. It covers Entra roles and Azure resource roles, and every activation is logged.` },
+    { id: 'pimgroups', label: 'PIM for Groups', bucket: 'gov', domain: 'Privileged access',
+      desc: `Just-in-time membership or ownership of a group, and the route to PIM-style elevation for services beyond Entra roles such as Intune and Key Vault. Only cloud security or Microsoft 365 groups with assigned membership qualify, so not dynamic groups and not groups synced from on-prem.` },
+    { id: 'breakglass', label: 'Break-glass Account', bucket: 'gov', domain: 'Privileged access',
+      desc: `The emergency access account: cloud-only, never federated or synced, holding Global Administrator as a permanent active assignment rather than PIM-eligible, and registered with a phishing-resistant passwordless method such as a passkey or certificate-based auth. Exclude it specifically from Conditional Access policies that block or restrict sign-in, and alert on any use.` },
+    { id: 'pkg', label: 'Access Package', bucket: 'gov', domain: 'Entitlement management',
+      desc: `Entitlement management's core unit: a requestable bundle of groups, apps, and SharePoint sites drawn from a catalog, with an approval workflow, expiration, and optional terms of use. For partner organizations, the connected organization must exist first.` },
+    { id: 'connectedorg', label: 'Connected Organization', bucket: 'gov', domain: 'Entitlement management',
+      desc: `A partner organization registered in entitlement management so its users can request your access packages. Those users authenticate either through their own Entra tenant via federation, or with a one-time passcode.` },
+    { id: 'tou', label: 'Terms of Use', bucket: 'gov', domain: 'Entitlement management',
+      desc: `A document, usually a PDF, that users must explicitly accept before reaching a resource. It is enforced through a Conditional Access policy, with acceptance recorded for compliance.` },
+    { id: 'review', label: 'Access Review', bucket: 'gov', domain: 'Access reviews',
+      desc: `Recurring re-justification of access across group memberships, app assignments, and role eligibility. Auto-apply removes access that nobody defends. Decisions land in the audit logs, not in a Conditional Access dashboard.` },
+    { id: 'lcw', label: 'Lifecycle Workflows', bucket: 'gov', domain: 'Lifecycle',
+      desc: `Joiner, Mover, and Leaver automation triggered by attributes such as employeeHireDate. It can generate a Temporary Access Pass for day one, add the user to groups, and email the manager, then on exit disable the account, strip groups and licenses, and delete on schedule. Requires Entra ID Governance or Entra Suite licensing.` },
+    { id: 'audit', label: 'Audit & Sign-in Logs', bucket: 'gov', domain: 'Monitoring',
+      desc: `The record of what actually happened: sign-ins including every MFA outcome, directory changes, role activations, review decisions, and provisioning events. Every "investigate why X happened" question points here.` },
+    { id: 'la', label: 'Log Analytics / KQL', bucket: 'gov', domain: 'Monitoring',
+      desc: `Diagnostic settings stream Entra logs into a Log Analytics workspace, storage account, or Event Hub. That is the required first step before KQL queries, workbooks, and long-term retention become possible.` },
+    { id: 'score', label: 'Identity Secure Score', bucket: 'gov', domain: 'Monitoring',
+      desc: `Microsoft's posture measurement for your tenant: ranked improvement actions such as enforcing MFA or blocking legacy authentication, each with a point value, tracked over time.` },
+
+    { id: 'domains', label: 'Custom Domains', bucket: 'who', domain: 'Tenant configuration',
+      desc: `Adding a domain you own so users can sign in as name@yourcompany.com instead of the onmicrosoft.com default. Verification is done by adding a TXT or MX record at your DNS host. CNAME, A, SRV, and NS records are valid record types but cannot be used to verify a domain.` },
+    { id: 'tenantset', label: 'Tenant & User Settings', bucket: 'who', domain: 'Tenant configuration',
+      desc: `The tenant-wide switches: user settings, group settings, device settings, and external collaboration settings. This is where "Users can register applications" and "Users can create security groups" live, and where a lot of least-privilege questions quietly begin.` },
+    { id: 'branding', label: 'Company Branding', bucket: 'who', domain: 'Tenant configuration',
+      desc: `The logo, background, and text users see on the Entra sign-in page, configurable per language. Mostly cosmetic, but it is an explicit exam objective and it is also a real anti-phishing signal for users.` },
+    { id: 'bulkops', label: 'Bulk Operations', bucket: 'who', domain: 'Identity',
+      desc: `CSV-driven create, invite, delete, and license operations from the admin center, plus the same work in Microsoft Graph PowerShell. The bulk invite CSV has a quirk worth memorizing: row one is the version number, row two is the column headings, and the actual invitees start on row three.` },
+    { id: 'licenses', label: 'Licensing', bucket: 'who', domain: 'Identity',
+      desc: `Direct assignment versus group-based licensing. Assigning a license to a dynamic group is how you automate entitlement by attribute, for example giving every user whose department equals Sales a Microsoft 365 E5 license without touching them individually.` },
+    { id: 'xtsync', label: 'Cross-tenant Sync', bucket: 'who', domain: 'Identity',
+      desc: `Automatically provisions B2B users from one Entra tenant into another, creating them as external members by default rather than guests, which is what Teams in a multitenant organization expects. It runs on the same provisioning engine as app provisioning, and the target tenant must first allow inbound sync in cross-tenant access settings. Only internal members sync; guests, devices and contacts do not.` },
+    { id: 'extidp', label: 'External Identity Providers', bucket: 'who', domain: 'Identity',
+      desc: `Letting guests authenticate with something other than an Entra account: SAML or WS-Fed direct federation with a partner, Google or Facebook for consumer identities, or email one-time passcode as the fallback when nothing else is configured.` },
+    { id: 'appcollections', label: 'Application Collections', bucket: 'who', domain: 'Workload identity',
+      desc: `Grouping related applications on the My Apps portal so users see a curated set by team or function rather than one flat alphabetical wall of tiles.` },
+    { id: 'approles', label: 'App Roles', bucket: 'who', domain: 'Workload identity',
+      desc: `Roles you define inside an application registration, then assign to users or groups. Entra stamps them into the token as role claims, which is how an app enforces its own authorization rather than treating every authenticated user the same.` },
+
+    { id: 'cba', label: 'Certificate-based Auth', bucket: 'trust', domain: 'Authentication',
+      desc: `Signing in with an X.509 certificate straight against Entra, no federation server required. Binding types are either high-affinity, using identifiers that cannot be reused such as SubjectKeyIdentifier (X509SKI) or SHA1PublicKey, or low-affinity such as RFC822Name. It counts as phishing-resistant MFA.` },
+    { id: 'whfb', label: 'Windows Hello for Business', bucket: 'trust', domain: 'Authentication',
+      desc: `Passwordless sign-in on Windows using a PIN or biometric that unlocks a device-bound key. It satisfies all three built-in authentication strengths including phishing-resistant. Worth knowing: it is deployed through Intune or Group Policy, not enabled in the Entra authentication methods policy, and Group Policy wins where both apply.` },
+    { id: 'revoke', label: 'Session Revocation', bucket: 'trust', domain: 'Authentication',
+      desc: `Disabling an account or explicitly revoking a user's refresh tokens. On its own this only stops new tokens, so existing access tokens can stay valid for up to an hour. Pairing it with continuous access evaluation is what makes the cutoff near real time.` },
+    { id: 'cae', label: 'Continuous Access Evaluation', bucket: 'trust', domain: 'Authentication',
+      desc: `Lets Exchange, SharePoint, Teams, and Graph react to critical events in near real time instead of waiting for a token to expire. The events are: account deleted or disabled, password changed or reset, MFA enabled, an admin revoking refresh tokens, and elevated user risk from Identity Protection.` },
+    { id: 'protact', label: 'Protected Actions', bucket: 'trust', domain: 'Authentication',
+      desc: `Attaching a Conditional Access authentication context to specific high-risk permissions, such as editing Conditional Access policies themselves. The prompt fires when the admin attempts the action, not at sign-in, so step-up only happens where it matters.` },
+    { id: 'regcampaign', label: 'Registration Campaign', bucket: 'trust', domain: 'Risk',
+      desc: `Nudging users off weaker methods by prompting them during sign-in to register a stronger one, targeting either a passkey or the Microsoft Authenticator app, one at a time. Scoped by group so you can move the organization in waves. The nudge is suppressed if a terms of use screen appears first.` },
+    { id: 'kerberos', label: 'Entra Kerberos', bucket: 'trust', domain: 'Hybrid authentication',
+      desc: `Issues Kerberos tickets from the cloud so cloud-only and hybrid users can reach on-prem SMB file shares, most visibly for Azure Files and FSLogix profile containers, without a line of sight to a domain controller.` },
+
+    { id: 'catalog', label: 'Catalog', bucket: 'gov', domain: 'Entitlement management',
+      desc: `The container holding the resources an access package can hand out: groups, applications, and SharePoint sites. A resource must be added to the catalog before any package can include it, which is the ordering question the exam likes to ask.` },
+    { id: 'workbooks', label: 'Workbooks', bucket: 'gov', domain: 'Monitoring',
+      desc: `Prebuilt and custom report canvases sitting on top of the logs you routed to Log Analytics: sign-in failure analysis, Conditional Access gaps, legacy authentication usage. They need diagnostic settings configured first, because they query the workspace rather than Entra directly.` },
+
+    { id: 'agentid', label: 'Agent ID', bucket: 'who', domain: 'Agent identity',
+      desc: `Identity for AI agents. An agent identity is a special kind of service principal that holds no credentials of its own; its blueprint acquires tokens on its behalf. Each one can carry a sponsor, meaning the human or group accountable for it, and can optionally be paired one-to-one with an agent's user account for systems that demand a real user object.` },
+    { id: 'agentblueprint', label: 'Agent Blueprint', bucket: 'who', domain: 'Agent identity',
+      desc: `The reusable template every agent identity is created from, and the thing that actually holds the credentials: federated identity credentials, certificates, or client secrets. Permissions granted to a blueprint flow to every agent identity built from it, and disabling the blueprint stops all of them authenticating at once.` },
+    { id: 'gdap', label: 'Delegated Admin Partners', bucket: 'who', domain: 'Tenant configuration',
+      desc: `Granular Delegated Admin Privileges, the model that lets a Cloud Solution Provider administer your tenant. The partner requests specific Entra roles for a fixed period, a Global Administrator approves, and the roles land on security groups in the partner's own tenant, so their technicians never need accounts in yours. It replaced the old model where partners simply held Global Administrator indefinitely.` },
+    { id: 'domainsvc', label: 'Domain Services', bucket: 'who', domain: 'Tenant configuration',
+      desc: `A Microsoft-managed Active Directory domain in Azure, giving legacy applications domain join, Group Policy, LDAP, and Kerberos or NTLM without you running domain controllers. Synchronization is strictly one-way out of Entra ID, so anything created directly in the managed domain never flows back. For hybrid users it requires Entra Connect Sync, which pushes the legacy NTLM and Kerberos hashes; Cloud Sync is not supported. Its Kerberos is unrelated to the Entra Kerberos feature.` },
+    { id: 'verifiedid', label: 'Verified ID', bucket: 'who', domain: 'Verified ID',
+      desc: `Issuing and verifying digital credentials the holder carries in a wallet, built on open standards so a claim can be checked without the verifier storing personal data. Setup needs an Azure Key Vault for the signing keys and an app registration for the Request Service API.` },
+    { id: 'mobility', label: 'Mobility (MDM / MAM)', bucket: 'who', domain: 'Devices',
+      desc: `The bridge between Entra and Intune: the MDM user scope that decides who gets auto-enrolled into device management when a Windows device joins or registers, and the MAM user scope for app-level protection. On a personal device the MAM scope wins; on a corporate-owned one the MDM scope does.` },
+    { id: 'billing', label: 'Billing', bucket: 'who', domain: 'Tenant configuration',
+      desc: `Subscriptions, license purchases, and trials for the tenant. Most licensing questions are really about which plan unlocks a feature, since Conditional Access needs P1, Identity Protection and PIM need P2, and Global Secure Access needs the Entra Suite.` },
+
+    { id: 'mfasettings', label: 'Multifactor Authentication', bucket: 'trust', domain: 'Authentication',
+      desc: `The legacy per-user MFA blade and its service settings: trusted IPs, app passwords, and OATH hardware token upload. It predates Conditional Access and still shows enabled, enforced, or disabled per user. Fraud alert and block/unblock were retired in March 2025 in favour of Report suspicious activity. Microsoft's guidance is to enforce MFA through Conditional Access instead.` },
+    { id: 'acctrecovery', label: 'Account Recovery', bucket: 'trust', domain: 'Authentication',
+      desc: `For users who have lost every registered method, which is exactly where SSPR cannot help since it needs at least one surviving factor. Recovery re-proves identity through a third-party verification provider using government ID and Face Check, then issues a Temporary Access Pass so the user can register a passkey. It is designed to close the social-engineering hole in helpdesk-led resets.` },
+    { id: 'certauth', label: 'Certificate Authorities', bucket: 'trust', domain: 'Authentication',
+      desc: `The trust store holding the CAs whose certificates Entra will accept for certificate-based authentication, along with each CA's certificate revocation list URL. The newer PKI-based trust store scales to 250 CAs, can be delegated to Privileged Authentication Administrator instead of Global Administrator, and takes priority over the classic flat store.` },
+    { id: 'gsaclient', label: 'Global Secure Access Client', bucket: 'trust', domain: 'Network access',
+      desc: `The agent on a user's device that captures traffic and tunnels it to Microsoft's security service edge. Windows must be Entra joined or hybrid joined for full coverage; newer client versions add Entra registered Windows but only for Private Access traffic. macOS requires MDM enrollment. Multi-session hosts are not supported. Note that Microsoft's own troubleshooting page still says registered devices are unsupported, which contradicts the client prerequisites, so verify against the client release notes.` },
+    { id: 'trafficfwd', label: 'Traffic Forwarding Profiles', bucket: 'trust', domain: 'Network access',
+      desc: `The switch that tells the client which traffic to capture. Three profiles exist: Microsoft traffic for Microsoft 365, Private Access for internal resources, and Internet Access for everything else. They are the routing layer only, so enabling one moves traffic but blocks nothing on its own.` },
+    { id: 'remotenet', label: 'Remote Networks', bucket: 'trust', domain: 'Network access',
+      desc: `An IPsec tunnel from a branch office's customer premises equipment straight into Global Secure Access, covering every device behind it without installing a client. Microsoft traffic and Internet Access profiles can be assigned to a remote network; Private Access still requires the client. Traffic that matches no assigned profile is dropped at the gateway.` },
+    { id: 'secprofile', label: 'Security Profiles', bucket: 'trust', domain: 'Network access',
+      desc: `The enforcement layer that groups filtering policies together: web content filtering, threat intelligence, TLS inspection, and cloud firewall rules. A profile is attached to a Conditional Access policy to scope who it applies to, while the baseline profile applies to all Global Secure Access traffic with no Conditional Access needed.` },
+    { id: 'privconnector', label: 'Private Network Connector', bucket: 'trust', domain: 'Network access',
+      desc: `A lightweight agent installed on a Windows Server inside your network that dials outbound to Microsoft and relays traffic to internal applications, so no inbound firewall ports are opened. The same connector serves both Entra Private Access and Application Proxy.` },
+    { id: 'privaccess', label: 'Private Access', bucket: 'trust', domain: 'Network access',
+      desc: `The VPN replacement half of Global Secure Access. Internal applications are published as segments reachable only by authorized identities, with Quick Access covering broad subnet or port ranges and per-app access for tighter scoping.` },
+    { id: 'inetaccess', label: 'Internet Access', bucket: 'trust', domain: 'Network access',
+      desc: `The secure web gateway half of Global Secure Access. General internet traffic is tunneled to Microsoft's edge where security profiles filter it by category, block malicious sites, and can inspect TLS. This is what blocks a site category such as gambling.` },
+    { id: 'thirdparty', label: 'Third-party Security Solutions', bucket: 'trust', domain: 'Network access',
+      desc: `Integration point for running a non-Microsoft security service edge alongside Global Secure Access, so an organization already committed to another vendor can adopt Entra's identity-aware pieces without ripping out its existing network security stack.` },
+
+    { id: 'backup', label: 'Backup & Recovery', bucket: 'gov', domain: 'Resilience',
+      desc: `A daily automatic snapshot of critical directory objects: users, groups, applications, service principals, Conditional Access policies, named locations, authentication method policies, and app role assignments. Run a difference report first, then recover. It restores soft-deleted objects and soft-deletes ones added since the snapshot, but hard-deleted objects are gone for good, which is why hard delete is worth protecting.` },
+  ];
+
+  // 456 relationships, each verified against learn.microsoft.com.
+  // See README 'On accuracy' for what this list deliberately excludes.
+  const linkPairs = [
+    // --- identity and workload objects ---
+    ['agentblueprint','agentid'], ['agentblueprint','approles'], ['agentblueprint','csa'],
+    ['agentblueprint','group'], ['agentblueprint','user'], ['agentid','approles'],
+    ['agentid','csa'], ['agentid','device'], ['agentid','entapp'], ['agentid','group'],
+    ['agentid','roles'], ['agentid','user'], ['appcollections','entapp'],
+    ['appcollections','group'], ['appcollections','licenses'], ['appcollections','user'],
+    ['appreg','approles'], ['appreg','entapp'], ['appreg','mi'], ['appreg','roles'],
+    ['appreg','tenantset'], ['appreg','verifiedid'], ['approles','entapp'], ['approles','group'],
+    ['approles','mi'], ['approles','user'], ['au','bulkops'], ['au','csa'], ['au','device'],
+    ['au','group'], ['au','roles'], ['au','user'], ['billing','guest'], ['billing','licenses'],
+    ['billing','verifiedid'], ['branding','entapp'], ['branding','licenses'], ['branding','roles'],
+    ['bulkops','device'], ['bulkops','group'], ['bulkops','guest'], ['bulkops','roles'],
+    ['bulkops','user'], ['connect','device'], ['connect','domains'], ['connect','domainsvc'],
+    ['connect','group'], ['connect','hybrid'], ['connect','user'], ['csa','entapp'],
+    ['csa','roles'], ['csa','user'], ['device','group'], ['device','hybrid'],
+    ['device','mobility'], ['device','roles'], ['device','tenantset'], ['device','user'],
+    ['device','xtas'], ['domains','hybrid'], ['domains','roles'], ['domains','user'],
+    ['domains','verifiedid'], ['domainsvc','group'], ['domainsvc','user'], ['entapp','group'],
+    ['entapp','mi'], ['entapp','provisioning'], ['entapp','roles'], ['entapp','user'],
+    ['extidp','guest'], ['extidp','roles'], ['extidp','user'], ['gdap','group'], ['gdap','roles'],
+    ['gdap','xtas'], ['group','licenses'], ['group','mobility'], ['group','provisioning'],
+    ['group','roles'], ['group','tenantset'], ['group','user'], ['group','verifiedid'],
+    ['group','xtas'], ['group','xtsync'], ['guest','tenantset'], ['guest','user'],
+    ['guest','xtas'], ['guest','xtsync'], ['hybrid','user'], ['licenses','mobility'],
+    ['licenses','user'], ['licenses','xtsync'], ['mi','roles'], ['mobility','user'],
+    ['provisioning','user'], ['provisioning','xtsync'], ['roles','tenantset'], ['roles','user'],
+    ['roles','verifiedid'], ['roles','xtsync'], ['tenantset','user'], ['user','xtas'],
+    ['user','xtsync'], ['xtas','xtsync'],
+    // --- authentication, access control and network ---
+    ['acctrecovery','authm'], ['acctrecovery','group'], ['acctrecovery','licenses'],
+    ['acctrecovery','roles'], ['acctrecovery','sspr'], ['acctrecovery','tap'],
+    ['acctrecovery','user'], ['acctrecovery','verifiedid'], ['agentblueprint','apiperm'],
+    ['agentblueprint','audit'], ['agentblueprint','backup'], ['agentblueprint','ca'],
+    ['agentblueprint','consent'], ['agentblueprint','lcw'], ['agentid','apiperm'],
+    ['agentid','audit'], ['agentid','backup'], ['agentid','ca'], ['agentid','gsa'],
+    ['agentid','gsaclient'], ['agentid','idprot'], ['agentid','inetaccess'], ['agentid','lcw'],
+    ['agentid','pkg'], ['agentid','review'], ['agentid','secprofile'], ['apiperm','appreg'],
+    ['apiperm','approles'], ['apiperm','consent'], ['apiperm','entapp'], ['apiperm','pkg'],
+    ['apiperm','verifiedid'], ['appcollections','audit'], ['appproxy','ca'],
+    ['appproxy','domains'], ['appproxy','entapp'], ['appproxy','idprot'], ['appproxy','mdca'],
+    ['appproxy','privaccess'], ['appproxy','privconnector'], ['appproxy','sso'],
+    ['appreg','backup'], ['approles','backup'], ['approles','pkg'], ['approles','review'],
+    ['approles','sso'], ['au','pim'], ['au','pimgroups'], ['audit','authm'], ['audit','ca'],
+    ['audit','cba'], ['audit','gsa'], ['audit','idprot'], ['audit','mfasettings'],
+    ['audit','provisioning'], ['audit','sspr'], ['audit','tenantset'], ['audit','xtsync'],
+    ['authctx','authstr'], ['authctx','ca'], ['authctx','mdca'], ['authctx','pim'],
+    ['authctx','pimgroups'], ['authctx','protact'], ['authm','authstr'], ['authm','backup'],
+    ['authm','breakglass'], ['authm','ca'], ['authm','cba'], ['authm','group'], ['authm','idprot'],
+    ['authm','kerberos'], ['authm','licenses'], ['authm','mfasettings'], ['authm','pwdprot'],
+    ['authm','regcampaign'], ['authm','roles'], ['authm','score'], ['authm','sspr'],
+    ['authm','tap'], ['authm','user'], ['authstr','ca'], ['authstr','cba'], ['authstr','idprot'],
+    ['authstr','mfasettings'], ['authstr','pim'], ['authstr','protact'], ['authstr','tap'],
+    ['authstr','whfb'], ['authstr','xtas'], ['backup','ca'], ['backup','entapp'],
+    ['backup','group'], ['backup','hybrid'], ['backup','protact'], ['backup','roles'],
+    ['backup','user'], ['billing','gsa'], ['billing','review'], ['branding','sspr'],
+    ['breakglass','ca'], ['breakglass','cba'], ['breakglass','fed'], ['breakglass','group'],
+    ['breakglass','mfasettings'], ['breakglass','protact'], ['breakglass','roles'],
+    ['breakglass','sspr'], ['breakglass','user'], ['ca','cae'], ['ca','cba'], ['ca','connect'],
+    ['ca','csa'], ['ca','device'], ['ca','entapp'], ['ca','fed'], ['ca','gdap'], ['ca','group'],
+    ['ca','gsa'], ['ca','gsaclient'], ['ca','guest'], ['ca','hybrid'], ['ca','idprot'],
+    ['ca','inetaccess'], ['ca','kerberos'], ['ca','la'], ['ca','mdca'], ['ca','mfasettings'],
+    ['ca','pim'], ['ca','pimgroups'], ['ca','privaccess'], ['ca','protact'], ['ca','regcampaign'],
+    ['ca','remotenet'], ['ca','review'], ['ca','roles'], ['ca','score'], ['ca','secprofile'],
+    ['ca','sspr'], ['ca','tap'], ['ca','tou'], ['ca','trafficfwd'], ['ca','user'], ['ca','whfb'],
+    ['ca','workbooks'], ['ca','xtas'], ['cae','entapp'], ['cae','gsa'], ['cae','gsaclient'],
+    ['cae','idprot'], ['cae','revoke'], ['cae','user'], ['catalog','entapp'], ['catalog','group'],
+    ['catalog','guest'], ['catalog','roles'], ['cba','certauth'], ['cba','connect'], ['cba','fed'],
+    ['cba','group'], ['cba','revoke'], ['cba','roles'], ['cba','user'], ['certauth','licenses'],
+    ['certauth','roles'], ['connect','fed'], ['connect','kerberos'], ['connect','lcw'],
+    ['connect','pkg'], ['connect','privaccess'], ['connect','score'], ['connect','sspr'],
+    ['connectedorg','extidp'], ['connectedorg','guest'], ['connectedorg','user'],
+    ['consent','entapp'], ['consent','group'], ['consent','roles'], ['consent','score'],
+    ['consent','user'], ['device','fed'], ['device','gsaclient'], ['device','kerberos'],
+    ['device','revoke'], ['device','sso'], ['device','tap'], ['device','whfb'], ['domains','fed'],
+    ['domainsvc','fed'], ['entapp','idprot'], ['entapp','mdca'], ['entapp','pkg'],
+    ['entapp','privaccess'], ['entapp','privconnector'], ['entapp','review'], ['entapp','sso'],
+    ['fed','hybrid'], ['fed','idprot'], ['fed','mfasettings'], ['fed','score'], ['fed','sso'],
+    ['fed','sspr'], ['fed','tap'], ['group','lcw'], ['group','pim'], ['group','pimgroups'],
+    ['group','pkg'], ['group','privaccess'], ['group','regcampaign'], ['group','review'],
+    ['group','sso'], ['group','sspr'], ['group','trafficfwd'], ['gsa','gsaclient'],
+    ['gsa','guest'], ['gsa','inetaccess'], ['gsa','la'], ['gsa','licenses'], ['gsa','mdca'],
+    ['gsa','privaccess'], ['gsa','remotenet'], ['gsa','roles'], ['gsa','secprofile'],
+    ['gsa','thirdparty'], ['gsa','trafficfwd'], ['gsa','workbooks'], ['gsa','xtas'],
+    ['gsaclient','inetaccess'], ['gsaclient','privaccess'], ['gsaclient','secprofile'],
+    ['gsaclient','thirdparty'], ['gsaclient','trafficfwd'], ['guest','lcw'], ['guest','pkg'],
+    ['guest','regcampaign'], ['guest','review'], ['guest','tap'], ['guest','tou'],
+    ['guest','trafficfwd'], ['hybrid','kerberos'], ['hybrid','lcw'], ['hybrid','pwdprot'],
+    ['hybrid','revoke'], ['hybrid','sspr'], ['hybrid','whfb'], ['idprot','la'], ['idprot','mdca'],
+    ['idprot','mfasettings'], ['idprot','revoke'], ['idprot','score'], ['idprot','sspr'],
+    ['idprot','user'], ['idprot','workbooks'], ['idprot','xtas'], ['inetaccess','licenses'],
+    ['inetaccess','mdca'], ['inetaccess','remotenet'], ['inetaccess','secprofile'],
+    ['inetaccess','thirdparty'], ['inetaccess','trafficfwd'], ['kerberos','privaccess'],
+    ['kerberos','whfb'], ['la','provisioning'], ['la','remotenet'], ['lcw','licenses'],
+    ['lcw','provisioning'], ['lcw','tap'], ['lcw','user'], ['licenses','mfasettings'],
+    ['licenses','pkg'], ['licenses','privaccess'], ['licenses','privconnector'],
+    ['licenses','pwdprot'], ['licenses','remotenet'], ['licenses','sspr'], ['licenses','tou'],
+    ['licenses','trafficfwd'], ['mdca','sso'], ['mfasettings','pim'], ['mfasettings','pimgroups'],
+    ['mfasettings','roles'], ['mfasettings','user'], ['mfasettings','workbooks'], ['mi','review'],
+    ['pim','privaccess'], ['pim','protact'], ['pim','roles'], ['pim','user'],
+    ['pimgroups','privaccess'], ['pimgroups','roles'], ['pkg','roles'], ['pkg','user'],
+    ['pkg','verifiedid'], ['privaccess','privconnector'], ['privaccess','trafficfwd'],
+    ['privaccess','user'], ['privaccess','whfb'], ['protact','roles'], ['protact','tou'],
+    ['protact','xtas'], ['provisioning','workbooks'], ['pwdprot','sspr'], ['pwdprot','user'],
+    ['regcampaign','roles'], ['regcampaign','tou'], ['regcampaign','user'],
+    ['remotenet','secprofile'], ['remotenet','trafficfwd'], ['review','roles'], ['revoke','user'],
+    ['roles','score'], ['roles','sspr'], ['roles','tap'], ['roles','tou'], ['score','sspr'],
+    ['secprofile','thirdparty'], ['secprofile','trafficfwd'], ['sso','user'], ['sspr','user'],
+    ['tap','user'], ['tap','verifiedid'], ['tap','whfb'], ['tap','xtas'],
+    ['thirdparty','trafficfwd'], ['trafficfwd','user'], ['trafficfwd','xtas'],
+    ['workbooks','xtas'],
+    // --- governance, monitoring and resilience ---
+    ['audit','backup'], ['audit','breakglass'], ['audit','la'], ['audit','lcw'], ['audit','pim'],
+    ['audit','pimgroups'], ['audit','review'], ['audit','tou'], ['audit','workbooks'],
+    ['breakglass','la'], ['breakglass','pim'], ['catalog','connectedorg'], ['catalog','pkg'],
+    ['catalog','review'], ['connectedorg','pkg'], ['la','review'], ['la','workbooks'],
+    ['lcw','pkg'], ['pim','pimgroups'], ['pim','pkg'], ['pim','review'], ['pimgroups','pkg'],
+    ['pimgroups','review'], ['pkg','review'],
+  ];
+
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const neighbors = new Map(nodes.map(n => [n.id, new Set()]));
+  linkPairs.forEach(([s, t]) => { neighbors.get(s).add(t); neighbors.get(t).add(s); });
+
+  // Fixed depth from the root, computed once over the whole graph, so a concept
+  // always lands in the same column no matter which path you reached it by.
+  const depth = new Map([[ROOT, 0]]);
+  (function bfs() {
+    const queue = [ROOT];
+    while (queue.length) {
+      const id = queue.shift();
+      neighbors.get(id).forEach(nid => {
+        if (!depth.has(nid)) { depth.set(nid, depth.get(id) + 1); queue.push(nid); }
+      });
+    }
+  })();
+
+  const rScale = d3.scaleSqrt()
+    .domain([1, d3.max(nodes, n => neighbors.get(n.id).size)])
+    .range([3.2, 6.4]);
+  nodes.forEach(n => { n.r = rScale(neighbors.get(n.id).size); n.depth = depth.get(n.id) ?? 0; });
+
+  const COL = 265;         // horizontal distance between depth columns
+  const SUBCOL = 245;      // offset when a tall column wraps into sub-columns
+  const ROW = 40;          // vertical distance between siblings in a column
+  const MAXROWS = 18;      // wrap past this rather than shrink the whole map
+  const VBW = 1600, VBH = 760;
+  const DUR = 620;         // one calm transition length, used everywhere
+  const EASE = d3.easeCubicOut;
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const dur = reduceMotion ? 0 : DUR;
+
+  const svg = d3.select('#graph-wrap').append('svg')
+    .attr('viewBox', `0 0 ${VBW} ${VBH}`)
+    .attr('preserveAspectRatio', 'xMidYMid meet');
+
+  svg.append('rect')
+    .attr('width', VBW).attr('height', VBH)
+    .attr('fill', 'transparent')
+    .on('click', () => setFocus(null));
+
+  const view = svg.append('g');
+  const linkLayer = view.append('g');
+  const nodeLayer = view.append('g');
+  const fxLayer = view.append('g');   // pings and tracers, in graph space
+
+  // Screen-space overlay: the HUD stays a fixed, legible size at any zoom.
+  const cardLayer = svg.append('g').attr('class', 'card-layer');
+
+  const zoom = d3.zoom().scaleExtent([0.3, 2.4])
+    .filter(ev => ev.type !== 'dblclick')
+    .on('zoom', ev => { view.attr('transform', ev.transform); drawCards(); });
+  svg.call(zoom);
+
+  const visible = new Set([ROOT]);
+  const parentOf = new Map();   // node id -> the node it was revealed through
+  let focusId = null, hoverId = null;
+
+  /* ---------- Layout: fixed columns, barycenter ordering ---------- */
+
+  function layout() {
+    const vis = nodes.filter(n => visible.has(n.id));
+    const cols = d3.group(vis, n => n.depth);
+    const order = new Map();
+    let baseX = 90;
+
+    [...cols.keys()].sort(d3.ascending).forEach(d => {
+      const col = cols.get(d);
+      // Sort each column by the average position of its already-placed
+      // neighbours one column to the left. Keeps edges short and mostly
+      // untangled without needing a physics simulation.
+      col.forEach(n => {
+        const parents = [...neighbors.get(n.id)]
+          .filter(p => visible.has(p) && byId.get(p).depth === d - 1)
+          .map(p => order.get(p))
+          .filter(v => v !== undefined);
+        n._bary = parents.length ? d3.mean(parents) : 1e6;
+      });
+      col.sort((a, b) =>
+        d3.ascending(a._bary, b._bary) ||
+        d3.ascending(a.bucket, b.bucket) ||
+        d3.ascending(a.label, b.label));
+      col.forEach((n, i) => order.set(n.id, i));
+
+      // A column taller than the canvas wraps into sub-columns instead of
+      // forcing the whole map to scale down to unreadable text.
+      const subCols = Math.ceil(col.length / MAXROWS);
+      const perSub = Math.ceil(col.length / subCols);
+      const height = (perSub - 1) * ROW;
+
+      col.forEach((n, i) => {
+        n.x = baseX + Math.floor(i / perSub) * SUBCOL;
+        n.y = VBH / 2 - height / 2 + (i % perSub) * ROW;
+      });
+
+      baseX += COL + (subCols - 1) * SUBCOL;
+    });
+    return vis;
+  }
+
+  function edgePath(a, b) {
+    // Horizontal cubic for the left-to-right flow; a wider bow for links whose
+    // ends share an x, so they never collapse into a straight overlap. Sub-column
+    // wrapping means same-depth nodes can still sit at different x values.
+    if (Math.abs(a.x - b.x) < 1) {
+      const bow = 46 + Math.abs(a.y - b.y) * 0.12;
+      return `M${a.x},${a.y} C${a.x + bow},${a.y} ${b.x + bow},${b.y} ${b.x},${b.y}`;
+    }
+    const [l, r] = a.x <= b.x ? [a, b] : [b, a];
+    const mx = (l.x + r.x) / 2;
+    return `M${l.x},${l.y} C${mx},${l.y} ${mx},${r.y} ${r.x},${r.y}`;
+  }
+
+  /* ---------- Render ---------- */
+
+  // Which edges are on screen: the path you opened, plus every relationship
+  // belonging to whatever is selected or hovered. Drawing all 456 at once is a
+  // hairball; drawing them on demand turns a line into an answer.
+  function activeLinkSet() {
+    const lit = new Set([focusId || hoverId].filter(Boolean));
+    return linkPairs.filter(([a, b]) => {
+      if (!visible.has(a) || !visible.has(b)) return false;
+      if (parentOf.get(b) === a || parentOf.get(a) === b) return true;
+      return lit.has(a) || lit.has(b);
+    }).map(([a, b]) => ({ id: `${a}|${b}`, s: byId.get(a), t: byId.get(b) }));
+  }
+
+  function renderLinks(animate = true) {
+    const d0 = animate ? dur : 0;
+    linkLayer.selectAll('path')
+      .data(activeLinkSet(), d => d.id)
+      .join(
+        enter => enter.append('path')
+          .attr('class', d => {
+            const spine = parentOf.get(d.t.id) === d.s.id || parentOf.get(d.s.id) === d.t.id;
+            return 'link' + (spine ? ' spine' : '') +
+                   (Math.abs(d.s.depth - d.t.depth) === 1 ? '' : ' cross');
+          })
+          .attr('d', d => edgePath(d.s, d.t))
+          .attr('opacity', 0)
+          .call(s => s.transition().duration(d0).ease(EASE).attr('opacity', 1)),
+        update => update.call(s => s.transition().duration(d0).ease(EASE)
+          .attr('d', d => edgePath(d.s, d.t))),
+        exit => exit.transition().duration(d0 * 0.6).attr('opacity', 0).remove()
+      );
+  }
+
+  function render(fit = true) {
+    const vis = layout();
+    renderLinks();
+
+    nodeLayer.selectAll('g.node')
+      .data(vis, d => d.id)
+      .join(
+        enter => {
+          const g = enter.append('g')
+            .attr('class', d => `node ${d.bucket}${d.id === ROOT ? ' root' : ''}`)
+            .attr('transform', d => {
+              // Emerge from the nearest already-placed neighbour to the left,
+              // so new bubbles slide out of their parent instead of popping in.
+              const from = [...neighbors.get(d.id)]
+                .map(p => byId.get(p))
+                .filter(p => visible.has(p.id) && p.depth < d.depth && p.x !== undefined)[0];
+              return `translate(${from ? from.x : d.x},${from ? from.y : d.y})`;
+            })
+            .attr('opacity', 0)
+            .on('click', (ev, d) => { ev.stopPropagation(); expand(d.id); })
+            .on('mouseenter', (ev, d) => setHover(d.id))
+            .on('mouseleave', () => setHover(null));
+
+          // Markers are small now, so an invisible disc carries the pointer.
+          g.append('circle').attr('class', 'hit').attr('r', 15);
+          g.append('circle').attr('class', 'body').attr('r', d => d.r);
+          g.append('text').attr('class', 'lbl').text(d => d.label);
+          g.append('text').attr('class', 'cnt');
+          return g;
+        },
+        update => update,
+        exit => exit.remove()
+      )
+      .call(sel => sel.transition().duration(dur).ease(EASE)
+        .attr('transform', d => `translate(${d.x},${d.y})`)
+        .attr('opacity', 1));
+
+    // Labels dodge the edge corridor: a bubble with nothing drawn to its right
+    // keeps the label beside it, an expanded one lifts the label clear of the
+    // links leaving it, and the root sits left of its own fan. "+n" trails the
+    // label and counts what that bubble still has to give.
+    nodeLayer.selectAll('g.node').each(function (d) {
+      const g = d3.select(this);
+      let hidden = 0;
+      neighbors.get(d.id).forEach(nid => { if (!visible.has(nid)) hidden++; });
+
+      const isRoot = d.id === ROOT;
+      const hasRight = [...neighbors.get(d.id)]
+        .some(nid => visible.has(nid) && byId.get(nid).depth > d.depth);
+
+      let lx, ly, anchor;
+      if (isRoot)        { lx = -(d.r + 7); ly = 0.5;         anchor = 'end'; }
+      else if (hasRight) { lx = 0;          ly = -(d.r + 11); anchor = 'middle'; }
+      else               { lx = d.r + 7;    ly = 0.5;         anchor = 'start'; }
+
+      const lbl = g.select('text.lbl')
+        .attr('x', lx).attr('y', ly).attr('text-anchor', anchor);
+      const w = lbl.node().getComputedTextLength();
+
+      g.select('text.cnt')
+        .attr('x', isRoot ? -(d.r + 14 + w) : hasRight ? w / 2 + 7 : d.r + 14 + w)
+        .attr('y', ly)
+        .attr('text-anchor', isRoot ? 'end' : 'start')
+        .style('display', hidden ? null : 'none')
+        .text('+' + hidden);
+    });
+
+    if (fit) fitToContent(vis);
+    applyFocusStyles();
+  }
+
+  function fitToContent(vis) {
+    if (!vis.length) return;
+    const minX = d3.min(vis, n => n.x) - 60;
+    const maxX = d3.max(vis, n => n.x) + 250;   // room for label and HUD card
+    const minY = d3.min(vis, n => n.y) - 78;
+    const maxY = d3.max(vis, n => n.y) + 50;
+    const k = Math.min(VBW / (maxX - minX), VBH / (maxY - minY), 1.35);
+    const t = d3.zoomIdentity
+      .translate(VBW / 2 - k * (minX + maxX) / 2, VBH / 2 - k * (minY + maxY) / 2)
+      .scale(k);
+    svg.transition().duration(dur).ease(EASE).call(zoom.transform, t);
+  }
+
+  /* ---------- Interaction ---------- */
+
+  function expand(id) {
+    neighbors.get(id).forEach(nid => {
+      if (!visible.has(nid)) parentOf.set(nid, id);
+      visible.add(nid);
+    });
+    focusId = id;
+    render();
+    writePanel(id);
+    playFx(id);
+  }
+
+  function setFocus(id) {
+    focusId = id;
+    applyFocusStyles();
+    writePanel(id);
+    if (id) playFx(id);
+  }
+
+  const accentOf = id => ACCENT[byId.get(id).bucket];
+
+  function applyFocusStyles() {
+    const near = focusId ? neighbors.get(focusId) : null;
+    const accent = focusId ? accentOf(focusId) : null;
+    const touches = d => focusId && (d.s.id === focusId || d.t.id === focusId);
+
+    const hoverNear = hoverId ? neighbors.get(hoverId) : null;
+    const lit = d => d.id === focusId || d.id === hoverId ||
+                     (near && near.has(d.id)) || (hoverNear && hoverNear.has(d.id));
+
+    nodeLayer.selectAll('g.node')
+      .classed('active', d => d.id === focusId)
+      .classed('carded', d => d.id === focusId || d.id === hoverId)
+      .classed('lit', lit)
+      .classed('dim', d => focusId ? (d.id !== focusId && !near.has(d.id)) : false);
+
+    // Summoned edges take the colour of whatever raised them, so a selection
+    // reads as one system rather than a marker beside some unrelated lines.
+    renderLinks(false);
+    const hoverTouches = d => !focusId && hoverId &&
+                              (d.s.id === hoverId || d.t.id === hoverId);
+    linkLayer.selectAll('path')
+      .classed('active', d => touches(d) || hoverTouches(d))
+      .classed('dim', d => focusId ? !(touches(d) || hoverTouches(d)) : false)
+      .style('stroke', d => touches(d) ? accent
+                          : hoverTouches(d) ? accentOf(hoverId) : null);
+
+    drawCards();
+  }
+
+  function setHover(id) {
+    if (hoverId === id) return;
+    hoverId = id && id !== focusId ? id : null;
+    applyFocusStyles();
+  }
+
+  /* ---------- HUD readout, anchored to the selected bubble ---------- */
+
+  function cardAt(id, above) {
+    const d = byId.get(id);
+    if (!d || d.x === undefined) return;
+    const accent = accentOf(id);
+    const total = neighbors.get(id).size;
+    let hidden = 0;
+    neighbors.get(id).forEach(n => { if (!visible.has(n)) hidden++; });
+
+    const rows = [
+      ['Area', d.domain, 'plain'],
+      ['Links', String(total), 'plain'],
+      ['Hidden', hidden ? '+' + hidden : 'none', hidden ? 'flag' : 'plain'],
+    ];
+
+    // Project into screen space so the card keeps one legible size at any zoom.
+    const t = d3.zoomTransform(svg.node());
+    const [sx, sy] = t.apply([d.x, d.y]);
+
+    const W = 208, H = 92, GAP = 30;
+    let cx = sx + GAP;
+    let cy = above ? sy - H - 14 : sy + 14;
+    if (cx + W > VBW - 14) cx = sx - GAP - W;
+    cy = Math.max(8, Math.min(cy, VBH - H - 8));
+
+    cardLayer.append('path')
+      .attr('class', 'card-stem')
+      .attr('fill', 'none')
+      .attr('stroke', accent)
+      .attr('d', `M${sx},${sy} L${cx < sx ? cx + W : cx},${above ? cy + H : cy}`);
+
+    const g = cardLayer.append('g')
+      .attr('transform', `translate(${cx},${cy})`)
+      .append('g').attr('class', 'card-group');
+
+    g.append('rect')
+      .attr('class', 'card-box')
+      .attr('width', W).attr('height', H).attr('rx', 3)
+      .attr('stroke', accent)
+      .style('filter', `drop-shadow(0 0 14px ${accent}45)`);
+
+    g.append('text').attr('class', 'card-title')
+      .attr('x', 14).attr('y', 23).attr('fill', accent).text(d.label);
+
+    g.append('line')
+      .attr('x1', 14).attr('x2', W - 14).attr('y1', 33).attr('y2', 33)
+      .attr('stroke', accent).attr('opacity', 0.3);
+
+    rows.forEach(([k, v, kind], i) => {
+      const y = 52 + i * 17;
+      g.append('text').attr('class', 'card-key').attr('x', 14).attr('y', y).text(k);
+      g.append('text').attr('class', 'card-val ' + kind).attr('x', 88).attr('y', y).text(v);
+    });
+  }
+
+  // At most two cards: what you picked, and what you are pointing at.
+  function drawCards() {
+    cardLayer.selectAll('*').remove();
+    if (focusId) cardAt(focusId, true);
+    if (hoverId && hoverId !== focusId) cardAt(hoverId, false);
+  }
+
+  /* ---------- One-shot selection flourish ---------- */
+
+  function playFx(id) {
+    fxLayer.selectAll('*').remove();
+    if (calm) return;
+
+    const d = byId.get(id), accent = accentOf(id);
+
+    fxLayer.append('circle')
+      .attr('class', 'ping')
+      .attr('cx', d.x).attr('cy', d.y)
+      .attr('stroke', accent)
+      .style('animation', 'ping-out 0.9s cubic-bezier(0.2,0.7,0.3,1) forwards')
+      .on('animationend', function () { d3.select(this).remove(); });
+
+    // A pulse runs outward along every live edge, once. It shows the reach of
+    // the thing you just picked, then gets out of the way.
+    const live = linkLayer.selectAll('path').nodes().filter(n => {
+      const dd = d3.select(n).datum();
+      return dd.s.id === id || dd.t.id === id;
+    });
+
+    live.slice(0, 60).forEach((pathNode, i) => {
+      const dd = d3.select(pathNode).datum();
+      const outward = dd.s.id === id;
+      const len = pathNode.getTotalLength();
+      if (!len) return;
+      const dot = fxLayer.append('circle')
+        .attr('class', 'tracer').attr('r', 2.1)
+        .attr('fill', accent).attr('opacity', 0);
+      const start = performance.now() + 40 + i * 11, dur = 720;
+      (function step(now) {
+        const t = (now - start) / dur;
+        if (t >= 1) { dot.remove(); return; }
+        if (t >= 0) {
+          const pt = pathNode.getPointAtLength(outward ? t * len : (1 - t) * len);
+          dot.attr('cx', pt.x).attr('cy', pt.y)
+             .attr('opacity', t < 0.15 ? t / 0.15 : t > 0.82 ? (1 - t) / 0.18 : 1);
+        }
+        requestAnimationFrame(step);
+      })(performance.now());
+    });
+  }
+
+  const panel = document.getElementById('panel-content');
+
+  const EMPTY = `<div class="panel-empty">
+    <p>Every concept in Entra ID answers one of three questions: <strong>who an identity is</strong>,
+    <strong>whether to trust it right now</strong>, or <strong>whether that trust still holds</strong>.
+    Colour tells you which.</p>
+    <p>The map starts at <strong>User</strong>. Click a marker to open its connections;
+    the faint line it leaves behind is the path you took. The <strong>+n</strong> after
+    a name counts connections not yet opened.</p>
+    <p>Relationships stay hidden until you ask for them. Point at any marker to raise
+    its links and read it; click to keep them up. There are 456 in total, and drawing
+    them all at once tells you nothing.</p>
+  </div>`;
+
+  function writePanel(id) {
+    if (!id) { panel.innerHTML = EMPTY; return; }
+    const d = byId.get(id);
+    const related = [...neighbors.get(id)].map(n => byId.get(n))
+      .sort((a, b) => d3.ascending(a.label, b.label));
+
+    panel.innerHTML = `
+      <span class="panel-tag ${d.bucket}">${d.domain}</span>
+      <div class="panel-title">${d.label}</div>
+      <p class="panel-desc">${d.desc}</p>
+      <div class="panel-related-label">Directly connected (${related.length})</div>
+      <div id="chips"></div>`;
+
+    const host = document.getElementById('chips');
+    related.forEach(r => {
+      const hidden = !visible.has(r.id);
+      const chip = document.createElement('span');
+      chip.className = 'related-chip' + (hidden ? ' hidden-chip' : '');
+      chip.innerHTML = `<span class="dot" style="background:var(--${r.bucket})"></span>${r.label}`;
+      chip.onclick = () => expand(r.id);
+      host.appendChild(chip);
+    });
+  }
+
+  document.getElementById('btn-all').onclick = () => {
+    nodes.forEach(n => visible.add(n.id));
+    render();
+    applyFocusStyles();
+  };
+
+  document.getElementById('btn-reset').onclick = () => {
+    visible.clear(); visible.add(ROOT);
+    parentOf.clear();
+    focusId = null; hoverId = null;
+    render();
+    writePanel(null);
+  };
+
+  panel.innerHTML = EMPTY;
+  render();
+})();
+</script>
+
+</body>
+</html>
