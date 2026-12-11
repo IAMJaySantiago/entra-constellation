@@ -1,6 +1,6 @@
 # Entra Constellation
 
-An interactive concept map of Microsoft Entra ID. Select a concept, watch its relationships surface.
+An interactive concept map of Microsoft Entra ID, built as a study aid for the SC-300 (Microsoft Identity and Access Administrator) exam. Select a concept, watch its relationships surface.
 
 **[Open the live map](https://iamjaysantiago.github.io/entra-constellation/)**
 
